@@ -18,9 +18,12 @@ import runpod
 import soundfile as sf
 import torch
 
-# Prefer attached RunPod Network Volume cache when available; fall back to local /tmp
+# Must run before huggingface_hub is imported: it reads HF_HUB_OFFLINE at import time.
 if Path("/runpod-volume/hf_cache").exists():
     os.environ["HF_HOME"] = "/runpod-volume/hf_cache"
+elif Path("/app/hf_cache").exists():
+    os.environ["HF_HOME"] = "/app/hf_cache"
+    os.environ["HF_HUB_OFFLINE"] = "1"
 else:
     os.environ.setdefault("HF_HOME", "/tmp/hf_cache")
 
@@ -38,6 +41,7 @@ from models.fast_streaming import FastBreezeStreamingRuntime, FastStreamingConfi
 from models.warmup_profile import load_warmup_profile
 
 MODEL_REPO = os.environ.get("BREEZE_MODEL_REPO", "BreezeBlue/breeze-tts-2")
+MODEL_REVISION = os.environ.get("BREEZE_MODEL_REVISION") or None
 USE_FAST_ALL = os.environ.get("BREEZE_FAST_ALL", "1") == "1"
 
 # Global singleton initialized once per worker boot
@@ -52,7 +56,7 @@ def init_model() -> None:
     global _TOKENIZER, _MODEL, _AUDIO_TOKENIZER, _RUNTIME, _INIT_METRICS
     t0 = time.time()
     torch.set_float32_matmul_precision("high")
-    model_path = Path(snapshot_download(MODEL_REPO))
+    model_path = Path(snapshot_download(MODEL_REPO, revision=MODEL_REVISION))
     t_dl = time.time() - t0
 
     t_l0 = time.time()
@@ -93,6 +97,8 @@ def init_model() -> None:
         "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
         "vram_gb": round(vram_gb, 1),
         "fast_all": fast_enabled,
+        "hf_home": os.environ["HF_HOME"],
+        "hf_offline": os.environ.get("HF_HUB_OFFLINE") == "1",
         "hf_download_s": round(t_dl, 2),
         "model_load_s": round(t_load, 2),
         "warmup_s": round(t_warm, 2),

@@ -1,9 +1,15 @@
 FROM pytorch/pytorch:2.9.1-cuda12.8-cudnn9-runtime
 
+ARG BREEZE_MODEL_REPO=BreezeBlue/breeze-tts-2
+ARG BREEZE_MODEL_REVISION=3e28c5151381a722f1d8661b4118c298caa77aa4
+
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    HF_HOME=/tmp/hf_cache
+    HF_HOME=/app/hf_cache \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    BREEZE_MODEL_REPO=${BREEZE_MODEL_REPO} \
+    BREEZE_MODEL_REVISION=${BREEZE_MODEL_REVISION}
 
 RUN apt-get update -qq && \
     apt-get install -y -qq --no-install-recommends \
@@ -23,6 +29,12 @@ RUN pip install --no-cache-dir \
       "numpy>=2.0" \
       "soundfile>=0.13" \
       "runpod>=1.7.0"
+
+# One layer per large weight shard so registries and RunPod hosts pull them in parallel
+RUN python -c "import os; from huggingface_hub import snapshot_download as d; d(os.environ['BREEZE_MODEL_REPO'], revision=os.environ['BREEZE_MODEL_REVISION'], ignore_patterns=['assets/*', 'model-0000*-of-*.safetensors'])"
+RUN python -c "import os; from huggingface_hub import snapshot_download as d; d(os.environ['BREEZE_MODEL_REPO'], revision=os.environ['BREEZE_MODEL_REVISION'], allow_patterns=['model-00001-of-*.safetensors'])"
+RUN python -c "import os; from huggingface_hub import snapshot_download as d; d(os.environ['BREEZE_MODEL_REPO'], revision=os.environ['BREEZE_MODEL_REVISION'], allow_patterns=['model-00002-of-*.safetensors'])" && \
+    du -sh /app/hf_cache
 
 COPY handler.py /app/handler.py
 
